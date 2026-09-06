@@ -10,6 +10,7 @@ var SHEET_MONTHLY = '월별 집계';
 var SHEET_QUARTER = '분기 요약';
 var SHEET_CATEGORY = '카테고리 집계';
 var SHEET_RULES = '분류 규칙';
+var SHEET_DASH = '대시보드';
 var SHEET_CONFIG = '설정';
 var TZ = 'Asia/Seoul';
 
@@ -449,6 +450,7 @@ function onOpen() {
     .addSeparator()
     .addItem('캘린더 목록 갱신', 'refreshCalendarList')
     .addItem('수집 현황 갱신', 'refreshCoverage')
+    .addItem('대시보드 생성', 'createDashboard')
     .addItem('데이터 초기화…', 'resetData')
     .addSeparator()
     .addItem('월간 자동 실행 켜기', 'installTrigger')
@@ -581,6 +583,58 @@ function resetData() {
   if (cfg) cfg.getRange(1, 5, 8, 2).clearContent(); // 실행 로그(E1:F4) + 수집 현황(E6:F8)
   writeCoverage_();
   ui.alert('초기화 완료. 백필 또는 지난달 생성으로 다시 수집할 수 있습니다.');
+}
+
+/**
+ * 대시보드 탭 1회 생성 (옵트인 — setupSheets_에 포함하지 않아 기존 시트에 영향 없음).
+ * 차트 소스는 카테고리 집계 탭의 QUERY 피벗(화면 밖 AA열~)이라 데이터가 늘면 자동 갱신된다.
+ * 이미 존재하면 건너뛴다 — 사용자가 차트를 손본 것을 덮어쓰지 않기 위함.
+ */
+function createDashboard() {
+  runWithAlert_(function () {
+    var ui = SpreadsheetApp.getUi();
+    setupSheets_();
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss.getSheetByName(SHEET_DASH)) {
+      ui.alert('대시보드 탭이 이미 있습니다. 처음부터 다시 만들려면 탭을 삭제한 뒤 재실행하세요.');
+      return;
+    }
+    var cat = ss.getSheetByName(SHEET_CATEGORY);
+    if (!cat || cat.getLastRow() < 2) {
+      ui.alert('카테고리 집계 데이터가 없습니다. 먼저 수집(백필)을 실행하세요.');
+      return;
+    }
+    var sh = ss.insertSheet(SHEET_DASH);
+    // 차트 소스 헬퍼 표 — 화면 오른쪽 밖(AA열~)에 배치
+    sh.getRange('AA1').setFormula(
+      '=QUERY(\'카테고리 집계\'!A2:D,"select A, sum(D) group by A pivot B label A \'연-월\'",0)');
+    sh.getRange('AT1').setFormula(
+      '=QUERY(\'카테고리 집계\'!A2:D,"select B, sum(D) group by B order by sum(D) desc label B \'카테고리\', sum(D) \'시간(h)\'",0)');
+    sh.getRange('AW1').setFormula(
+      '=QUERY(\'카테고리 집계\'!A2:D,"select A, sum(D) group by A label A \'연-월\', sum(D) \'총 시간(h)\'",0)');
+    sh.getRange('AY1').setValue('미분류 시간(h)');
+    sh.getRange('AY2').setFormula(
+      '=ARRAYFORMULA(IF(AW2:AW="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B, AW2:AW&"미분류", \'카테고리 집계\'!D:D)))');
+    SpreadsheetApp.flush();
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
+      .addRange(sh.getRange('AA1:AS400'))
+      .setOption('isStacked', true)
+      .setOption('useFirstColumnAsDomain', true)
+      .setOption('title', '월별 카테고리 시간 (h)')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(2, 1, 0, 0).build());
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
+      .addRange(sh.getRange('AT1:AU30'))
+      .setOption('title', '카테고리별 누적 시간 (h)')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(20, 1, 0, 0).build());
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
+      .addRange(sh.getRange('AW1:AY400'))
+      .setOption('title', '월별 총 시간 vs 미분류 시간 (h)')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(38, 1, 0, 0).build());
+    ui.alert('대시보드 탭이 생성되었습니다. 이후 수집될 때마다 차트가 자동 갱신됩니다.');
+  });
 }
 
 function installTrigger() {
