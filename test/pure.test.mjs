@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 // GAS 전역(SpreadsheetApp 등)은 함수 본문 안에서만 참조되므로 파싱은 안전하다.
 const src = readFileSync(new URL('../src/Code.gs', import.meta.url), 'utf8');
 const lib = new Function(src + `
-  return { isoWeekNumber, durationHours, parseYm, ymString, monthRange, prevYm, backfillYms, aggregateRows, parseYq, quarterYms, coverageSummary, buildExportText, escapeHtml_, classifyEvent, isImportant };
+  return { isoWeekNumber, durationHours, parseYm, ymString, monthRange, prevYm, backfillYms, aggregateRows, parseYq, quarterYms, coverageSummary, buildExportText, escapeHtml_, classifyEvent, isImportant, detailSheetName_, isDetailSheetName_ };
 `)();
 
 test('isoWeekNumber: 2026-01-01(목)은 W1', () => {
@@ -163,4 +163,12 @@ test('aggregateRows: 카테고리 집계 포함 (카테고리 없으면 미분�
 test('buildExportText: 프리앰블 교체 가능 (회고 등)', () => {
   const text = lib.buildExportText('2026-07', [], [], [], [], '회고 초안을 작성해줘.');
   assert.ok(text.startsWith('회고 초안을 작성해줘.'));
+});
+
+test('detailSheetName_/isDetailSheetName_: 연도별 이벤트 탭 이름 규칙', () => {
+  assert.equal(lib.detailSheetName_(2026), '2026년 이벤트');
+  assert.equal(lib.isDetailSheetName_('2026년 이벤트'), true);
+  assert.equal(lib.isDetailSheetName_('월별 상세 2026'), false);
+  assert.equal(lib.isDetailSheetName_('이벤트'), false);
+  assert.equal(lib.isDetailSheetName_('2026년 이벤트 사본'), false);
 });

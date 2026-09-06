@@ -4,7 +4,7 @@
  */
 
 // ===== 상수 =====
-var SHEET_DETAIL = '월별 상세';
+var SHEET_DETAIL = '월별 상세'; // 상세 헤더/서식 정의 키 + 레거시 탭 정리용. 실제 탭 이름은 detailSheetName_() 참조
 var SHEET_WEEKLY = '주별 집계';
 var SHEET_MONTHLY = '월별 집계';
 var SHEET_QUARTER = '분기 요약';
@@ -78,6 +78,16 @@ function parseYq(s) {
 function quarterYms(y, q) {
   var first = (q - 1) * 3 + 1;
   return [ymString(y, first), ymString(y, first + 1), ymString(y, first + 2)];
+}
+
+/** 연도별 이벤트 탭 이름. 예: 2026 → '2026년 이벤트' */
+function detailSheetName_(year) {
+  return year + '년 이벤트';
+}
+
+/** 연도별 이벤트 탭 이름인지 판별한다. */
+function isDetailSheetName_(name) {
+  return /^\d{4}년 이벤트$/.test(String(name));
 }
 
 /**
@@ -266,10 +276,10 @@ function setupSheets_() {
   setupDone_ = true;
 }
 
-/** 연도별 상세 탭('월별 상세 YYYY')을 가져오거나, 없으면 헤더·텍스트 서식과 함께 생성한다. */
+/** 연도별 이벤트 탭('YYYY년 이벤트')을 가져오거나, 없으면 헤더·텍스트 서식과 함께 생성한다. */
 function detailSheet_(year) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var name = SHEET_DETAIL + ' ' + year;
+  var name = detailSheetName_(year);
   var sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
@@ -282,9 +292,9 @@ function detailSheet_(year) {
   return sh;
 }
 
-/** 시트 이름을 헤더 정의로 매핑한다. 연도 접미사가 붙은 상세 탭('월별 상세 2026')도 상세 헤더를 쓴다. */
+/** 시트 이름을 헤더 정의로 매핑한다. 연도별 이벤트 탭('2026년 이벤트')은 상세 헤더를 쓴다. */
 function headersFor_(name) {
-  return HEADERS[name] || (name.indexOf(SHEET_DETAIL) === 0 ? HEADERS[SHEET_DETAIL] : null);
+  return HEADERS[name] || (isDetailSheetName_(name) ? HEADERS[SHEET_DETAIL] : null);
 }
 
 function refreshCalendarList() {
@@ -560,7 +570,7 @@ function exportPeriod_(dialogTitle, preambleFn) {
     var weekly = readDataRows_(ss.getSheetByName(SHEET_WEEKLY)).filter(inMonths);
     var categories = readDataRows_(ss.getSheetByName(SHEET_CATEGORY)).filter(inMonths);
     var year = parseYm(months[0]).y;
-    var detail = readDataRows_(ss.getSheetByName(SHEET_DETAIL + ' ' + year)).filter(inMonths);
+    var detail = readDataRows_(ss.getSheetByName(detailSheetName_(year))).filter(inMonths);
     var text = buildExportText(label, categories, monthly, weekly, detail, preambleFn(label));
     var html = HtmlService.createHtmlOutput(
       '<textarea readonly onclick="this.select()" style="width:100%;height:340px;white-space:pre;font-family:monospace;font-size:12px;">' +
@@ -581,13 +591,14 @@ function refreshCoverage() {
 function resetData() {
   var ui = SpreadsheetApp.getUi();
   var res = ui.alert('데이터 초기화',
-    '수집된 데이터를 모두 삭제합니다.\n- 연도별 상세 탭(월별 상세 YYYY) 삭제\n- 주별/월별/카테고리 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택·기본 카테고리, 분류 규칙은 유지\n\n계속할까요?',
+    '수집된 데이터를 모두 삭제합니다.\n- 연도별 이벤트 탭(YYYY년 이벤트) 삭제\n- 주별/월별/카테고리 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택·기본 카테고리, 분류 규칙은 유지\n\n계속할까요?',
     ui.ButtonSet.YES_NO);
   if (res !== ui.Button.YES) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ss.getSheets().forEach(function (sh) {
     var name = sh.getName();
-    if (name === SHEET_DETAIL || name.indexOf(SHEET_DETAIL + ' ') === 0) ss.deleteSheet(sh);
+    // 현행(YYYY년 이벤트) + 레거시(월별 상세*) 탭 모두 정리
+    if (isDetailSheetName_(name) || name === SHEET_DETAIL || name.indexOf(SHEET_DETAIL + ' ') === 0) ss.deleteSheet(sh);
   });
   [SHEET_WEEKLY, SHEET_MONTHLY, SHEET_CATEGORY].forEach(function (name) {
     var sh = ss.getSheetByName(name);
