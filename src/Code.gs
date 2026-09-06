@@ -8,8 +8,13 @@ var SHEET_DETAIL = '월별 상세';
 var SHEET_WEEKLY = '주별 집계';
 var SHEET_MONTHLY = '월별 집계';
 var SHEET_QUARTER = '분기 요약';
+var SHEET_CATEGORY = '카테고리 집계';
+var SHEET_RULES = '분류 규칙';
 var SHEET_CONFIG = '설정';
 var TZ = 'Asia/Seoul';
+
+// 설정 탭 기본 카테고리 드롭다운 후보 (자유 입력도 허용 — 규칙/설정 탭에 쓰는 문자열이 곧 카테고리)
+var DEFAULT_CATEGORIES = ['일', '사이드프로젝트', '학습', '투자', '세금', '금융', '가족', '육아', '여행', '취미', '건강', '관계', '경조사', '생활', '휴식'];
 
 // ===== 순수 함수 (GAS 비의존 — test/pure.test.mjs에서 검증) =====
 
@@ -74,6 +79,30 @@ function quarterYms(y, q) {
   return [ymString(y, first), ymString(y, first + 1), ymString(y, first + 2)];
 }
 
+/**
+ * 분류 결정 규칙 (모든 이벤트 공통, 단일 파이프라인):
+ * ① 캘린더 기본 카테고리가 있으면 그것으로 확정 (규칙 미적용)
+ * ② 없으면 키워드 규칙을 순서대로 — 첫 매칭 승리 (패턴은 |로 구분된 포함 문자열, 대소문자 무시)
+ * ③ 아무것도 없으면 '미분류'
+ */
+function classifyEvent(title, calDefault, rules) {
+  if (calDefault && String(calDefault).trim()) return String(calDefault).trim();
+  var t = String(title).toLowerCase();
+  for (var i = 0; i < rules.length; i++) {
+    var tokens = String(rules[i].pattern).split('|');
+    for (var j = 0; j < tokens.length; j++) {
+      var tok = tokens[j].trim().toLowerCase();
+      if (tok && t.indexOf(tok) !== -1) return rules[i].category;
+    }
+  }
+  return '미분류';
+}
+
+/** 제목에 [중요] 태그가 있는지 (위치 무관). */
+function isImportant(title) {
+  return String(title).indexOf('[중요]') !== -1;
+}
+
 /** 수집된 연-월 목록에서 범위·개월 수·누락 달을 요약한다. 빈 목록이면 null. */
 function coverageSummary(yms) {
   var seen = {};
@@ -98,17 +127,22 @@ function coverageSummary(yms) {
  */
 function aggregateRows(rows) {
   // 키는 정렬용으로만 쓰고, 출력 값은 원본 필드에서 꺼낸다 (캘린더 이름에 '|'가 있어도 안전).
-  var weekly = {}, monthly = {};
+  var weekly = {}, monthly = {}, categories = {};
   rows.forEach(function (r) {
+    var category = r.category || '미분류';
     var wk = r.ym + '|' + r.week + '|' + r.calendar;
     var mk = r.ym + '|' + r.calendar;
+    var ck = r.ym + '|' + category;
     if (!weekly[wk]) weekly[wk] = { ym: r.ym, week: r.week, calendar: r.calendar, count: 0, hours: 0 };
     if (!monthly[mk]) monthly[mk] = { ym: r.ym, calendar: r.calendar, count: 0, hours: 0 };
+    if (!categories[ck]) categories[ck] = { ym: r.ym, category: category, count: 0, hours: 0 };
     weekly[wk].count++;
     monthly[mk].count++;
+    categories[ck].count++;
     if (!r.allDay) {
       weekly[wk].hours += r.hours;
       monthly[mk].hours += r.hours;
+      categories[ck].hours += r.hours;
     }
   });
   var round1 = function (x) { return Math.round(x * 10) / 10; };
@@ -120,14 +154,22 @@ function aggregateRows(rows) {
     monthly: Object.keys(monthly).sort().map(function (k) {
       var v = monthly[k];
       return [v.ym, v.calendar, v.count, round1(v.hours)];
+    }),
+    categories: Object.keys(categories).sort().map(function (k) {
+      var v = categories[k];
+      return [v.ym, v.category, v.count, round1(v.hours)];
     })
   };
 }
 
 /** 지정 기간의 집계·상세 행을 AI에게 붙여넣기 좋은 텍스트로 조립한다. */
-function buildExportText(label, monthlyRows, weeklyRows, detailRows) {
+function buildExportText(label, categoryRows, monthlyRows, weeklyRows, detailRows) {
   var lines = [];
   lines.push('아래는 내 ' + label + ' 캘린더 기록이다. 주요 활동과 시간 배분, 특징을 요약해줘.');
+  lines.push('');
+  lines.push('## 카테고리 집계 (건수/시간)');
+  lines.push('연-월 | 카테고리 | 건수 | 시간(h)');
+  categoryRows.forEach(function (r) { lines.push(r.join(' | ')); });
   lines.push('');
   lines.push('## 월별 집계 (캘린더별 건수/시간)');
   lines.push('연-월 | 캘린더 | 건수 | 시간(h)');
@@ -138,9 +180,9 @@ function buildExportText(label, monthlyRows, weeklyRows, detailRows) {
   weeklyRows.forEach(function (r) { lines.push(r.join(' | ')); });
   lines.push('');
   lines.push('## 상세 목록');
-  lines.push('날짜 | 요일 | 캘린더 | 제목 | 시간(h) | 종일');
+  lines.push('날짜 | 요일 | 카테고리 | 캘린더 | 제목 | 시간(h) | 종일 | 중요');
   detailRows.forEach(function (r) {
-    lines.push([r[2], r[3], r[4], r[5], r[7], r[8]].join(' | '));
+    lines.push([r[2], r[3], r[9], r[4], r[5], r[7], r[8], r[10]].join(' | '));
   });
   return lines.join('\n');
 }
@@ -152,19 +194,38 @@ function escapeHtml_(s) {
 // ===== GAS 의존 코드 (실제 시트에서 검증 — README 체크리스트 참고) =====
 
 var HEADERS = {};
-HEADERS[SHEET_DETAIL] = ['연-월', '주차', '날짜', '요일', '캘린더', '이벤트 제목', '시작시각', '소요시간(h)', '종일'];
+HEADERS[SHEET_DETAIL] = ['연-월', '주차', '날짜', '요일', '캘린더', '이벤트 제목', '시작시각', '소요시간(h)', '종일', '카테고리', '중요'];
 HEADERS[SHEET_WEEKLY] = ['연-월', '주차', '캘린더', '건수', '시간(h)'];
 HEADERS[SHEET_MONTHLY] = ['연-월', '캘린더', '건수', '시간(h)'];
 HEADERS[SHEET_QUARTER] = ['분기', '캘린더', '건수', '시간(h)'];
-HEADERS[SHEET_CONFIG] = ['캘린더 ID', '캘린더 이름', '포함'];
+HEADERS[SHEET_CATEGORY] = ['연-월', '카테고리', '건수', '시간(h)'];
+HEADERS[SHEET_RULES] = ['패턴 (|로 구분, 제목 포함 매칭)', '카테고리', '메모'];
+HEADERS[SHEET_CONFIG] = ['캘린더 ID', '캘린더 이름', '포함', '기본 카테고리'];
+
+// 분류 규칙 탭 최초 생성 시 시드 (일반 키워드만 — 이름 등 개인 키워드는 시트에서 직접 추가)
+var RULE_SEEDS = [
+  ['여행|축제|체험|나들이', '여행', '가족보다 위: 가족 여행은 여행으로'],
+  ['영화|공연|게임|전시', '취미', ''],
+  ['스터디|강의|세미나|책', '학습', ''],
+  ['주식|부동산|청약', '투자', ''],
+  ['소득세|연말정산|세금', '세금', ''],
+  ['보험|은행|대출', '금융', ''],
+  ['헬스|운동|병원|검진', '건강', ''],
+  ['결혼식|장례|돌잔치|부고', '경조사', ''],
+  ['점심|저녁|모임|약속', '관계', ''],
+  ['구매|수리|이사|등록', '생활', ''],
+  ['휴식|산책', '휴식', ''],
+];
 
 // setValues로 쓰는 문자열("2026-05", "09:30", 제목 등)을 시트가 날짜/시각으로 자동 변환하면
 // 표시가 깨지고(예: 1899-12-30) 연-월 매칭(멱등성)도 어긋난다. 숫자 열을 제외한 열에 텍스트 서식(@)을 강제한다.
 var TEXT_COLS = {};
-TEXT_COLS[SHEET_DETAIL] = [1, 2, 3, 4, 5, 6, 7, 9]; // 소요시간(8)만 숫자
+TEXT_COLS[SHEET_DETAIL] = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]; // 소요시간(8)만 숫자
 TEXT_COLS[SHEET_WEEKLY] = [1, 2, 3];
 TEXT_COLS[SHEET_MONTHLY] = [1, 2];
-TEXT_COLS[SHEET_CONFIG] = [1, 2];
+TEXT_COLS[SHEET_CATEGORY] = [1, 2];
+TEXT_COLS[SHEET_RULES] = [1, 2, 3];
+TEXT_COLS[SHEET_CONFIG] = [1, 2, 4];
 
 // 월별 집계의 연-월을 분기 키(2026-Q3)로 바꿔 캘린더별 합산.
 // FILTER로 빈 행을 먼저 제거하고, 라벨을 전부 비워 QUERY 헤더 행을 억제한다.
@@ -180,7 +241,7 @@ var setupDone_ = false;
 function setupSheets_() {
   if (setupDone_) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  [SHEET_WEEKLY, SHEET_MONTHLY, SHEET_QUARTER, SHEET_CONFIG].forEach(function (name) {
+  [SHEET_WEEKLY, SHEET_MONTHLY, SHEET_QUARTER, SHEET_CATEGORY, SHEET_RULES, SHEET_CONFIG].forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     var headers = HEADERS[name];
     sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
@@ -194,6 +255,13 @@ function setupSheets_() {
   var q = ss.getSheetByName(SHEET_QUARTER);
   if (!q.getRange('A2').getFormula()) q.getRange('A2').setFormula(QUARTER_FORMULA);
   q.getRange(2, 3, q.getMaxRows() - 1, 2).setNumberFormat('0.#'); // sum() 부동소수점 표시 방지
+  var rules = ss.getSheetByName(SHEET_RULES);
+  if (rules.getLastRow() < 2) {
+    rules.getRange(2, 1, RULE_SEEDS.length, 3).setValues(RULE_SEEDS); // 최초 1회만 시드
+  }
+  var cfg = ss.getSheetByName(SHEET_CONFIG);
+  cfg.getRange(2, 4, cfg.getMaxRows() - 1, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(DEFAULT_CATEGORIES, true).setAllowInvalid(true).build());
   setupDone_ = true;
 }
 
@@ -224,30 +292,39 @@ function refreshCalendarList() {
   var existing = {};
   var last = sh.getLastRow();
   if (last >= 2) {
-    sh.getRange(2, 1, last - 1, 3).getValues().forEach(function (r) {
-      if (r[0]) existing[r[0]] = r[2] === true;
+    sh.getRange(2, 1, last - 1, 4).getValues().forEach(function (r) {
+      if (r[0]) existing[r[0]] = { included: r[2] === true, category: r[3] || '' };
     });
   }
   var rows = CalendarApp.getAllCalendars().map(function (cal) {
     var id = cal.getId();
-    var included = (id in existing) ? existing[id] : cal.isOwnedByMe();
-    return [id, cal.getName(), included];
+    var prev = existing[id];
+    var included = prev ? prev.included : cal.isOwnedByMe();
+    return [id, cal.getName(), included, prev ? prev.category : ''];
   });
   if (last >= 2) {
-    sh.getRange(2, 1, last - 1, 3).clearContent();
+    sh.getRange(2, 1, last - 1, 4).clearContent();
     sh.getRange(2, 3, last - 1, 1).removeCheckboxes();
   }
   if (rows.length === 0) return;
   sh.getRange(2, 3, rows.length, 1).insertCheckboxes();
-  sh.getRange(2, 1, rows.length, 3).setValues(rows);
+  sh.getRange(2, 1, rows.length, 4).setValues(rows);
 }
 
 function getSelectedCalendars_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_CONFIG);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
     .filter(function (r) { return r[0] && r[2] === true; })
-    .map(function (r) { return { id: r[0], name: r[1] }; });
+    .map(function (r) { return { id: r[0], name: r[1], category: String(r[3] || '') }; });
+}
+
+/** 분류 규칙 탭을 읽는다. 행 순서 = 우선순위. */
+function readRules_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RULES);
+  return readDataRows_(sh)
+    .filter(function (r) { return r[0] && r[1]; })
+    .map(function (r) { return { pattern: String(r[0]), category: String(r[1]) }; });
 }
 
 function writeLog_(ym, count, error) {
@@ -287,6 +364,7 @@ function processMonth_(ym) {
   if (cals.length === 0) {
     throw new Error('설정 탭에서 포함할 캘린더를 선택하세요. (메뉴 > 캘린더 목록 갱신 후 체크)');
   }
+  var rules = readRules_();
   var range = monthRange(ym);
   var detail = [];
   var aggInput = [];
@@ -297,18 +375,21 @@ function processMonth_(ym) {
       var start = ev.getStartTime();
       // getEvents는 기간에 걸친 이벤트도 반환하므로, 시작 시각 기준으로 귀속시켜 중복 집계를 막는다.
       if (start < range.start || start >= range.end) return;
+      var title = ev.getTitle();
       var allDay = ev.isAllDayEvent();
       var hours = allDay ? 0 : durationHours(start, ev.getEndTime());
       var week = ('0' + isoWeekNumber(start)).slice(-2);
+      var category = classifyEvent(title, c.category, rules);
       detail.push([
         ym, 'W' + week,
         Utilities.formatDate(start, TZ, 'yyyy-MM-dd'),
         Utilities.formatDate(start, TZ, 'EEE'),
-        c.name, ev.getTitle(),
+        c.name, title,
         allDay ? '' : Utilities.formatDate(start, TZ, 'HH:mm'),
         hours, allDay ? 'Y' : '',
+        category, isImportant(title) ? 'Y' : '',
       ]);
-      aggInput.push({ ym: ym, week: week, calendar: c.name, hours: hours, allDay: allDay });
+      aggInput.push({ ym: ym, week: week, calendar: c.name, category: category, hours: hours, allDay: allDay });
     });
   });
   detail.sort(function (a, b) {
@@ -320,6 +401,7 @@ function processMonth_(ym) {
   replaceYmRows_(detailSheet_(parseYm(ym).y), ym, detail);
   replaceYmRows_(ss.getSheetByName(SHEET_WEEKLY), ym, agg.weekly);
   replaceYmRows_(ss.getSheetByName(SHEET_MONTHLY), ym, agg.monthly);
+  replaceYmRows_(ss.getSheetByName(SHEET_CATEGORY), ym, agg.categories);
   writeLog_(ym, detail.length, '');
   writeCoverage_();
   return detail.length;
@@ -458,9 +540,10 @@ function exportForAI() {
       return;
     }
     var weekly = readDataRows_(ss.getSheetByName(SHEET_WEEKLY)).filter(inMonths);
+    var categories = readDataRows_(ss.getSheetByName(SHEET_CATEGORY)).filter(inMonths);
     var year = parseYm(months[0]).y;
     var detail = readDataRows_(ss.getSheetByName(SHEET_DETAIL + ' ' + year)).filter(inMonths);
-    var text = buildExportText(label, monthly, weekly, detail);
+    var text = buildExportText(label, categories, monthly, weekly, detail);
     var html = HtmlService.createHtmlOutput(
       '<textarea readonly onclick="this.select()" style="width:100%;height:340px;white-space:pre;font-family:monospace;font-size:12px;">' +
       escapeHtml_(text) +
@@ -480,7 +563,7 @@ function refreshCoverage() {
 function resetData() {
   var ui = SpreadsheetApp.getUi();
   var res = ui.alert('데이터 초기화',
-    '수집된 데이터를 모두 삭제합니다.\n- 연도별 상세 탭(월별 상세 YYYY) 삭제\n- 주별/월별 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택은 유지\n\n계속할까요?',
+    '수집된 데이터를 모두 삭제합니다.\n- 연도별 상세 탭(월별 상세 YYYY) 삭제\n- 주별/월별/카테고리 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택·기본 카테고리, 분류 규칙은 유지\n\n계속할까요?',
     ui.ButtonSet.YES_NO);
   if (res !== ui.Button.YES) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -488,7 +571,7 @@ function resetData() {
     var name = sh.getName();
     if (name === SHEET_DETAIL || name.indexOf(SHEET_DETAIL + ' ') === 0) ss.deleteSheet(sh);
   });
-  [SHEET_WEEKLY, SHEET_MONTHLY].forEach(function (name) {
+  [SHEET_WEEKLY, SHEET_MONTHLY, SHEET_CATEGORY].forEach(function (name) {
     var sh = ss.getSheetByName(name);
     if (sh && sh.getLastRow() >= 2) {
       sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();

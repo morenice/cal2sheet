@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 // GAS 전역(SpreadsheetApp 등)은 함수 본문 안에서만 참조되므로 파싱은 안전하다.
 const src = readFileSync(new URL('../src/Code.gs', import.meta.url), 'utf8');
 const lib = new Function(src + `
-  return { isoWeekNumber, durationHours, parseYm, ymString, monthRange, prevYm, backfillYms, aggregateRows, parseYq, quarterYms, coverageSummary, buildExportText, escapeHtml_ };
+  return { isoWeekNumber, durationHours, parseYm, ymString, monthRange, prevYm, backfillYms, aggregateRows, parseYq, quarterYms, coverageSummary, buildExportText, escapeHtml_, classifyEvent, isImportant };
 `)();
 
 test('isoWeekNumber: 2026-01-01(목)은 W1', () => {
@@ -77,7 +77,7 @@ test('aggregateRows: 주별/월별 집계, 종일은 건수만 포함하고 시�
 });
 
 test('aggregateRows: 빈 입력은 빈 결과', () => {
-  assert.deepEqual(lib.aggregateRows([]), { weekly: [], monthly: [] });
+  assert.deepEqual(lib.aggregateRows([]), { weekly: [], monthly: [], categories: [] });
 });
 
 test('parseYq: 정상/비정상 입력, 소문자 q 허용', () => {
@@ -109,18 +109,53 @@ test('aggregateRows: 캘린더 이름에 | 포함해도 표시 유지', () => {
   assert.deepEqual(agg.monthly, [['2026-07', '운동|건강', 1, 1]]);
 });
 
-test('buildExportText: 기간 라벨·섹션·행 포함', () => {
+test('buildExportText: 기간 라벨·카테고리/집계 섹션·상세 행 포함', () => {
   const text = lib.buildExportText('2026-07',
-    [['2026-07', '운동', 3, 4.5]],
-    [['2026-07', 'W31', '운동', 2, 2.5]],
-    [['2026-07', 'W31', '2026-07-01', 'Wed', '운동', '헬스', '07:00', 1.5, '']]);
+    [['2026-07', '건강', 3, 4.5]],
+    [['2026-07', '운동캘린더', 3, 4.5]],
+    [['2026-07', 'W31', '운동캘린더', 2, 2.5]],
+    [['2026-07', 'W31', '2026-07-01', 'Wed', '운동캘린더', '헬스', '07:00', 1.5, '', '건강', 'Y']]);
   assert.ok(text.includes('2026-07 캘린더 기록'));
+  assert.ok(text.includes('## 카테고리 집계'));
+  assert.ok(text.includes('2026-07 | 건강 | 3 | 4.5'));
   assert.ok(text.includes('## 월별 집계'));
-  assert.ok(text.includes('2026-07 | 운동 | 3 | 4.5'));
-  assert.ok(text.includes('2026-07 | W31 | 운동 | 2 | 2.5'));
-  assert.ok(text.includes('2026-07-01 | Wed | 운동 | 헬스 | 1.5'));
+  assert.ok(text.includes('2026-07 | W31 | 운동캘린더 | 2 | 2.5'));
+  assert.ok(text.includes('2026-07-01 | Wed | 건강 | 운동캘린더 | 헬스 | 1.5'));
 });
 
 test('escapeHtml_: & < > 이스케이프', () => {
   assert.equal(lib.escapeHtml_('<a & b>'), '&lt;a &amp; b&gt;');
+});
+
+test('classifyEvent: 캘린더 기본값 확정 > 규칙 순서(첫 매칭) > 미분류', () => {
+  const rules = [
+    { pattern: '여행|축제', category: '여행' },
+    { pattern: '가족', category: '가족' },
+  ];
+  assert.equal(lib.classifyEvent('아무 제목', '일', rules), '일');
+  assert.equal(lib.classifyEvent('가족 여행', '', rules), '여행');
+  assert.equal(lib.classifyEvent('그냥 일정', '', rules), '미분류');
+  assert.equal(lib.classifyEvent('Movie Night', '', [{ pattern: 'movie', category: '취미' }]), '취미');
+  assert.equal(lib.classifyEvent('빈 패턴 무시', '', [{ pattern: ' | ', category: '취미' }]), '미분류');
+});
+
+test('isImportant: [중요] 태그 인식 (위치 무관)', () => {
+  assert.equal(lib.isImportant('[중요] 종합소득세 검토 - 형구/희경'), true);
+  assert.equal(lib.isImportant('세금 정리 [중요]'), true);
+  assert.equal(lib.isImportant('중요한 일정'), false);
+});
+
+test('aggregateRows: 카테고리 집계 포함 (카테고리 없으면 미분류)', () => {
+  const rows = [
+    { ym: '2026-07', week: '31', calendar: 'personal', category: '취미', hours: 2, allDay: false },
+    { ym: '2026-07', week: '31', calendar: 'personal', category: '취미', hours: 1, allDay: false },
+    { ym: '2026-07', week: '31', calendar: '회사', category: '일', hours: 3, allDay: false },
+    { ym: '2026-07', week: '32', calendar: 'personal', hours: 1, allDay: false },
+  ];
+  const agg = lib.aggregateRows(rows);
+  assert.deepEqual(agg.categories, [
+    ['2026-07', '미분류', 1, 1],
+    ['2026-07', '일', 1, 3],
+    ['2026-07', '취미', 2, 3],
+  ]);
 });
