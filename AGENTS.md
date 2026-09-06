@@ -77,6 +77,12 @@ TZ=Asia/Seoul node --test test/pure.test.mjs
 - 권장: `clasp push` (최초 설정은 README 참고). `src/` 전체(Code.gs + appsscript.json)가 올라간다.
 - 수동 배포 시 에디터에서 **전체 교체만** 할 것 — 부분 붙여넣기가 열 수 불일치 오류를 일으킨 이력이 있음.
 
+## 릴리즈 / 버전
+
+- 버전은 semver 태그(`vX.Y.Z`). **git이 정본**, Apps Script 버전(`clasp version`)은 같은 라벨의 스냅샷.
+- 릴리즈는 `scripts/release.sh vX.Y.Z` — 테스트 → git tag → clasp push → clasp version 순서로 수행 (clasp 자격증명이 필요하므로 사용자가 직접 실행).
+- 컨테이너 바인딩 스크립트는 항상 최신 코드(HEAD)로 실행되므로, 롤백은 `git checkout <tag> -- src/ && clasp push`.
+
 ## 알려진 제약
 
 - GAS 실행 제한 6분 → 백필은 12개월 이하 권장 (`runBackfill`에 4.5분 시간 예산 내장, 중단 시 재실행으로 이어짐).
