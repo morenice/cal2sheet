@@ -245,7 +245,7 @@ var QUARTER_FORMULA =
   'ROUNDUP(VALUE(MID(FILTER(\'월별 집계\'!A2:A,\'월별 집계\'!A2:A<>""),6,2))/3)),' +
   'FILTER(\'월별 집계\'!B2:D,\'월별 집계\'!A2:A<>"")},' +
   '"select Col1, Col2, sum(Col3), sum(Col4) ' +
-  'group by Col1, Col2 order by Col1, Col2 ' +
+  'group by Col1, Col2 order by Col1 desc, Col2 ' +
   'label Col1 \'\', Col2 \'\', sum(Col3) \'\', sum(Col4) \'\'",0),"")';
 
 var setupDone_ = false;
@@ -430,11 +430,12 @@ function replaceYmRows_(sh, ym, newRows) {
     sh.getRange(2, 1, lastRow - 1, width).clearContent();
   }
   var all = keep.concat(newRows);
-  // 상세 행의 시간순(동일 날짜 내) 정렬은 stable sort(ES2019+/V8) 특성으로 보존된다.
+  // 최신 우선(내림차순) 정렬 — 사용자가 수동 정렬할 필요 없게 항상 최신 달·날짜가 맨 위.
+  // 같은 날짜 안에서는 stable sort(ES2019+/V8) 특성으로 시간 오름차순(아침→저녁)이 보존된다.
   all.sort(function (a, b) {
     var ka = String(a[0]) + String(a[1]) + String(a[2]);
     var kb = String(b[0]) + String(b[1]) + String(b[2]);
-    return ka < kb ? -1 : ka > kb ? 1 : 0;
+    return ka < kb ? 1 : ka > kb ? -1 : 0;
   });
   if (all.length) sh.getRange(2, 1, all.length, width).setValues(all);
 }
