@@ -631,6 +631,41 @@ function createDashboard() {
     sh.getRange('AY1').setValue('미분류 시간(h)');
     sh.getRange('AY2').setFormula(
       '=ARRAYFORMULA(IF(AW2:AW="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B, AW2:AW&"미분류", \'카테고리 집계\'!D:D)))');
+    // 기준 월(최신 수집 월)·전월 — KPI/목표 수식이 참조
+    sh.getRange('BA1').setValue('기준 월');
+    sh.getRange('BA2').setFormula(
+      '=IFERROR(INDEX(SORTN(UNIQUE(FILTER(\'카테고리 집계\'!A2:A,\'카테고리 집계\'!A2:A<>"")),1,0,1,FALSE),1),"")');
+    sh.getRange('BB1').setValue('전월');
+    sh.getRange('BB2').setFormula(
+      '=IFERROR(INDEX(SORTN(UNIQUE(FILTER(\'카테고리 집계\'!A2:A,\'카테고리 집계\'!A2:A<>"")),2,0,1,FALSE),2),"")');
+    // 주차별 총 시간 (주별 집계 기반)
+    sh.getRange('BD1').setFormula(
+      '=QUERY({ARRAYFORMULA(FILTER(\'주별 집계\'!A2:A,\'주별 집계\'!A2:A<>"")&" "&FILTER(\'주별 집계\'!B2:B,\'주별 집계\'!A2:A<>"")),' +
+      'FILTER(\'주별 집계\'!E2:E,\'주별 집계\'!A2:A<>"")},' +
+      '"select Col1, sum(Col2) group by Col1 order by Col1 label Col1 \'주\', sum(Col2) \'시간(h)\'",0)');
+
+    // ── KPI 카드 (1~2행)
+    var TOTAL_H = 'SUMIF(\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!D:D)';
+    var kpi = [
+      ['B', '기준 월', '=$BA$2'],
+      ['D', '총 시간(h)', '=IF($BA$2="","",ROUND(' + TOTAL_H + ',1))'],
+      ['F', '전월 대비(h)', '=IF($BB$2="","",ROUND(' + TOTAL_H + '-SUMIF(\'카테고리 집계\'!A:A,$BB$2,\'카테고리 집계\'!D:D),1))'],
+      ['H', '일 비중(%)', '=IF($BA$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!B:B,"일")/' + TOTAL_H + '*100)&"%",""))'],
+      ['J', '미분류율(%)', '=IF($BA$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!B:B,"미분류")/' + TOTAL_H + '*100)&"%",""))'],
+    ];
+    kpi.forEach(function (k) {
+      sh.getRange(k[0] + '1').setValue(k[1]).setFontWeight('bold').setFontColor('#666666');
+      sh.getRange(k[0] + '2').setFormula(k[2]).setFontSize(18).setFontWeight('bold');
+    });
+
+    // ── 목표 대비 실제 (N열: 사용자가 월 목표(h)를 O열에 입력)
+    sh.getRange('N1:Q1').setValues([['카테고리', '월 목표(h)', '실제(기준 월)', '달성률']]).setFontWeight('bold');
+    sh.getRange(2, 14, DEFAULT_CATEGORIES.length, 1)
+      .setValues(DEFAULT_CATEGORIES.map(function (c) { return [c]; }));
+    sh.getRange('P2').setFormula(
+      '=ARRAYFORMULA(IF(N2:N16="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B,$BA$2&N2:N16,\'카테고리 집계\'!D:D)))');
+    sh.getRange('Q2').setFormula(
+      '=ARRAYFORMULA(IF((N2:N16="")+(O2:O16=""),,IF(O2:O16=0,,ROUND(P2:P16/O2:O16*100)&"%")))');
     SpreadsheetApp.flush();
     // setNumHeaders(1): 첫 행을 헤더로 — 없으면 헤더가 데이터로 그려지고 범례에 카테고리 이름이 사라진다
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
@@ -639,25 +674,35 @@ function createDashboard() {
       .setOption('useFirstColumnAsDomain', true)
       .setOption('title', '월별 카테고리 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
-      .setPosition(2, 1, 0, 0).build());
+      .setPosition(4, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
       .addRange(sh.getRange('AA1:AS400')).setNumHeaders(1)
       .setOption('isStacked', 'percent')
       .setOption('useFirstColumnAsDomain', true)
       .setOption('title', '월별 카테고리 비중 (%)')
       .setOption('width', 640).setOption('height', 340)
-      .setPosition(20, 1, 0, 0).build());
+      .setPosition(22, 1, 0, 0).build());
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
+      .addRange(sh.getRange('N1:P16')).setNumHeaders(1)
+      .setOption('title', '목표 대비 실제 (기준 월, h) — 목표는 O열에 입력')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(40, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
       .addRange(sh.getRange('AT1:AU30')).setNumHeaders(1)
       .setOption('title', '카테고리별 누적 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
-      .setPosition(38, 1, 0, 0).build());
+      .setPosition(58, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
       .addRange(sh.getRange('AW1:AY400')).setNumHeaders(1)
       .setOption('title', '월별 총 시간 vs 미분류 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
-      .setPosition(56, 1, 0, 0).build());
-    ui.alert('대시보드 탭이 생성되었습니다 (차트 4종). 이후 수집될 때마다 자동 갱신됩니다.');
+      .setPosition(76, 1, 0, 0).build());
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
+      .addRange(sh.getRange('BD1:BE400')).setNumHeaders(1)
+      .setOption('title', '주차별 총 시간 (h)')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(94, 1, 0, 0).build());
+    ui.alert('대시보드 탭이 생성되었습니다 (KPI 카드 + 차트 6종).\n목표 대비 실제 차트는 N열 표의 "월 목표(h)"를 입력하면 채워집니다.');
   });
 }
 
