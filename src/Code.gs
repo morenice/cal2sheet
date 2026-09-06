@@ -215,17 +215,24 @@ HEADERS[SHEET_CONFIG] = ['캘린더 ID', '캘린더 이름', '포함', '기본 �
 
 // 분류 규칙 탭 최초 생성 시 시드 (일반 키워드만 — 이름 등 개인 키워드는 시트에서 직접 추가)
 var RULE_SEEDS = [
-  ['여행|축제|체험|나들이', '여행', '가족보다 위: 가족 여행은 여행으로'],
-  ['영화|공연|게임|전시', '취미', ''],
-  ['스터디|강의|세미나|책', '학습', ''],
-  ['주식|부동산|청약', '투자', ''],
-  ['소득세|연말정산|세금', '세금', ''],
-  ['보험|은행|대출', '금융', ''],
-  ['헬스|운동|병원|검진', '건강', ''],
-  ['결혼식|장례|돌잔치|부고', '경조사', ''],
-  ['점심|저녁|모임|약속', '관계', ''],
-  ['구매|수리|이사|등록', '생활', ''],
-  ['휴식|산책', '휴식', ''],
+  ['운동회|소아과|유치원|학부모|방학|개학|등교|키즈카페', '육아', '운동회는 건강(운동)보다 위'],
+  ['연말정산', '일', '회사 요청 대응 — 세금보다 위'],
+  ['멤버스|멤버십|구독|무료 체험', '생활', "'무료 체험'이 여행(체험)에 오탐되는 것 방지"],
+  ['여행|축제|체험|나들이|호텔|리조트|공항|해수욕장|휴양림|수영장|박물관|캠프', '여행', '가족보다 위: 가족여행은 여행'],
+  ['제사|생신|칠순|어버이날|가족', '가족', ''],
+  ['퇴직연금|주식|부동산|청약', '투자', ''],
+  ['소득세|재산세|주민세|자동차세|양도소득세|세금', '세금', ''],
+  ['이체|납부|결제|정산|월급|예금|대출|보험|관리비|전기세|수도|가스비|은행', '금융', ''],
+  ['영화|공연|게임|전시|콘서트|만화', '취미', ''],
+  ['스터디|강의|세미나|독서|책방|도서관', '학습', "'책' 단독 금지 — 산책·책장 오탐"],
+  ['결혼식|장례|돌잔치|부고|조문', '경조사', ''],
+  ['러닝|조깅|마라톤|헬스|운동|병원|검진|접종', '건강', ''],
+  ['목욕탕|찜질방|휴식|산책|낮잠', '휴식', ''],
+  ['블로그|멘토링', '사이드프로젝트', ''],
+  ['외식|모임|약속|회식', '관계', "단독 '점심/저녁' 금지 — 오탐"],
+  ['/w ', '관계', '동행 표기 폴백'],
+  ['월세|전입신고|계약|이사|구매|수리|배송|등록', '생활', ''],
+  ['주유|세차|자동차검사|배터리', '생활', '차량 관리'],
 ];
 
 // setValues로 쓰는 문자열("2026-05", "09:30", 제목 등)을 시트가 날짜/시각으로 자동 변환하면
@@ -633,87 +640,96 @@ function createDashboard() {
       return;
     }
     var sh = ss.insertSheet(SHEET_DASH);
-    // 차트 소스 헬퍼 표 — 화면 오른쪽 밖(AA열~)에 배치
+    if (sh.getMaxColumns() < 74) sh.insertColumnsAfter(sh.getMaxColumns(), 74 - sh.getMaxColumns());
+
+    // ── 차트 소스 헬퍼 표 (생성 후 열 숨김 처리)
+    // AA(27)~: 월×카테고리 피벗 — 카테고리 34개까지 여유(AA~BI), 그 뒤 블록과 충돌 없음
     sh.getRange('AA1').setFormula(
       '=QUERY(\'카테고리 집계\'!A2:D,"select A, sum(D) group by A pivot B label A \'연-월\'",0)');
-    sh.getRange('AT1').setFormula(
+    // BK(63)~: 카테고리별 누적 시간
+    sh.getRange('BK1').setFormula(
       '=QUERY(\'카테고리 집계\'!A2:D,"select B, sum(D) group by B order by sum(D) desc label B \'카테고리\', sum(D) \'시간(h)\'",0)');
-    sh.getRange('AW1').setFormula(
+    // BN(66)~: 월별 총 시간 + 미분류 시간
+    sh.getRange('BN1').setFormula(
       '=QUERY(\'카테고리 집계\'!A2:D,"select A, sum(D) group by A label A \'연-월\', sum(D) \'총 시간(h)\'",0)');
-    sh.getRange('AY1').setValue('미분류 시간(h)');
-    sh.getRange('AY2').setFormula(
-      '=ARRAYFORMULA(IF(AW2:AW="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B, AW2:AW&"미분류", \'카테고리 집계\'!D:D)))');
-    // 기준 월(최신 수집 월)·전월 — KPI/목표 수식이 참조
-    sh.getRange('BA1').setValue('기준 월');
-    sh.getRange('BA2').setFormula(
+    sh.getRange('BP1').setValue('미분류 시간(h)');
+    sh.getRange('BP2').setFormula(
+      '=ARRAYFORMULA(IF(BN2:BN="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B, BN2:BN&"미분류", \'카테고리 집계\'!D:D)))');
+    // BR(70)/BS(71): 기준 월(최신 수집 월)·전월 — KPI/목표 수식이 참조
+    sh.getRange('BR1').setValue('기준 월');
+    sh.getRange('BR2').setFormula(
       '=IFERROR(INDEX(SORTN(UNIQUE(FILTER(\'카테고리 집계\'!A2:A,\'카테고리 집계\'!A2:A<>"")),1,0,1,FALSE),1),"")');
-    sh.getRange('BB1').setValue('전월');
-    sh.getRange('BB2').setFormula(
+    sh.getRange('BS1').setValue('전월');
+    sh.getRange('BS2').setFormula(
       '=IFERROR(INDEX(SORTN(UNIQUE(FILTER(\'카테고리 집계\'!A2:A,\'카테고리 집계\'!A2:A<>"")),2,0,1,FALSE),2),"")');
-    // 주차별 총 시간 (주별 집계 기반)
-    sh.getRange('BD1').setFormula(
+    // BU(73)~: 주차별 총 시간
+    sh.getRange('BU1').setFormula(
       '=QUERY({ARRAYFORMULA(FILTER(\'주별 집계\'!A2:A,\'주별 집계\'!A2:A<>"")&" "&FILTER(\'주별 집계\'!B2:B,\'주별 집계\'!A2:A<>"")),' +
       'FILTER(\'주별 집계\'!E2:E,\'주별 집계\'!A2:A<>"")},' +
       '"select Col1, sum(Col2) group by Col1 order by Col1 label Col1 \'주\', sum(Col2) \'시간(h)\'",0)');
 
     // ── KPI 카드 (1~2행)
-    var TOTAL_H = 'SUMIF(\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!D:D)';
+    var TOTAL_H = 'SUMIF(\'카테고리 집계\'!A:A,$BR$2,\'카테고리 집계\'!D:D)';
     var kpi = [
-      ['B', '기준 월', '=$BA$2'],
-      ['D', '총 시간(h)', '=IF($BA$2="","",ROUND(' + TOTAL_H + ',1))'],
-      ['F', '전월 대비(h)', '=IF($BB$2="","",ROUND(' + TOTAL_H + '-SUMIF(\'카테고리 집계\'!A:A,$BB$2,\'카테고리 집계\'!D:D),1))'],
-      ['H', '일 비중(%)', '=IF($BA$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!B:B,"일")/' + TOTAL_H + '*100)&"%",""))'],
-      ['J', '미분류율(%)', '=IF($BA$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BA$2,\'카테고리 집계\'!B:B,"미분류")/' + TOTAL_H + '*100)&"%",""))'],
+      ['B', '기준 월', '=$BR$2'],
+      ['D', '총 시간(h)', '=IF($BR$2="","",ROUND(' + TOTAL_H + ',1))'],
+      ['F', '전월 대비(h)', '=IF($BS$2="","",ROUND(' + TOTAL_H + '-SUMIF(\'카테고리 집계\'!A:A,$BS$2,\'카테고리 집계\'!D:D),1))'],
+      ['H', '일 비중(%)', '=IF($BR$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BR$2,\'카테고리 집계\'!B:B,"일")/' + TOTAL_H + '*100)&"%",""))'],
+      ['J', '미분류율(%)', '=IF($BR$2="","",IFERROR(ROUND(SUMIFS(\'카테고리 집계\'!D:D,\'카테고리 집계\'!A:A,$BR$2,\'카테고리 집계\'!B:B,"미분류")/' + TOTAL_H + '*100)&"%",""))'],
     ];
     kpi.forEach(function (k) {
       sh.getRange(k[0] + '1').setValue(k[1]).setFontWeight('bold').setFontColor('#666666');
       sh.getRange(k[0] + '2').setFormula(k[2]).setFontSize(18).setFontWeight('bold');
     });
 
-    // ── 목표 대비 실제 (N열: 사용자가 월 목표(h)를 O열에 입력)
+    // ── 목표 대비 실제 (N열 표, 30칸 — 사용자가 월 목표(h)를 O열에 입력)
     sh.getRange('N1:Q1').setValues([['카테고리', '월 목표(h)', '실제(기준 월)', '달성률']]).setFontWeight('bold');
     sh.getRange(2, 14, DEFAULT_CATEGORIES.length, 1)
       .setValues(DEFAULT_CATEGORIES.map(function (c) { return [c]; }));
     sh.getRange('P2').setFormula(
-      '=ARRAYFORMULA(IF(N2:N16="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B,$BA$2&N2:N16,\'카테고리 집계\'!D:D)))');
+      '=ARRAYFORMULA(IF(N2:N31="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B,$BR$2&N2:N31,\'카테고리 집계\'!D:D)))');
     sh.getRange('Q2').setFormula(
-      '=ARRAYFORMULA(IF((N2:N16="")+(O2:O16=""),,IF(O2:O16=0,,ROUND(P2:P16/O2:O16*100)&"%")))');
+      '=ARRAYFORMULA(IF((N2:N31="")+(O2:O31=""),,IF(O2:O31=0,,ROUND(P2:P31/O2:O31*100)&"%")))');
     SpreadsheetApp.flush();
+
     // setNumHeaders(1): 첫 행을 헤더로 — 없으면 헤더가 데이터로 그려지고 범례에 카테고리 이름이 사라진다
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
-      .addRange(sh.getRange('AA1:AS400')).setNumHeaders(1)
+      .addRange(sh.getRange('AA1:BI1000')).setNumHeaders(1)
       .setOption('isStacked', true)
       .setOption('useFirstColumnAsDomain', true)
       .setOption('title', '월별 카테고리 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(4, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
-      .addRange(sh.getRange('AA1:AS400')).setNumHeaders(1)
+      .addRange(sh.getRange('AA1:BI1000')).setNumHeaders(1)
       .setOption('isStacked', 'percent')
       .setOption('useFirstColumnAsDomain', true)
       .setOption('title', '월별 카테고리 비중 (%)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(22, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
-      .addRange(sh.getRange('N1:P16')).setNumHeaders(1)
+      .addRange(sh.getRange('N1:P31')).setNumHeaders(1)
       .setOption('title', '목표 대비 실제 (기준 월, h) — 목표는 O열에 입력')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(40, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
-      .addRange(sh.getRange('AT1:AU30')).setNumHeaders(1)
+      .addRange(sh.getRange('BK1:BL40')).setNumHeaders(1)
       .setOption('title', '카테고리별 누적 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(58, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
-      .addRange(sh.getRange('AW1:AY400')).setNumHeaders(1)
+      .addRange(sh.getRange('BN1:BP1000')).setNumHeaders(1)
       .setOption('title', '월별 총 시간 vs 미분류 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(76, 1, 0, 0).build());
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
-      .addRange(sh.getRange('BD1:BE400')).setNumHeaders(1)
+      .addRange(sh.getRange('BU1:BV1000')).setNumHeaders(1)
       .setOption('title', '주차별 총 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(94, 1, 0, 0).build());
+
+    // 헬퍼 열(AA~BV) 숨김 — 수식·차트는 숨겨진 열에서도 정상 동작
+    sh.hideColumns(27, 48);
     ui.alert('대시보드 탭이 생성되었습니다 (KPI 카드 + 차트 6종).\n목표 대비 실제 차트는 N열 표의 "월 목표(h)"를 입력하면 채워집니다.');
   });
 }
