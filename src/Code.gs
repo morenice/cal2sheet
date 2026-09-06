@@ -441,12 +441,12 @@ function runWithAlert_(fn) {
 }
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('📅 캘린더 정리')
-    .addItem('지난달 생성', 'runLastMonth')
-    .addItem('특정 연-월 생성…', 'runSpecificMonth')
-    .addItem('특정 분기 생성…', 'runSpecificQuarter')
-    .addItem('백필 (과거 N개월)…', 'runBackfill')
-    .addItem('AI 요약용 내보내기…', 'exportForAI')
+  SpreadsheetApp.getUi().createMenu('📅 캘린더 연동')
+    .addItem('지난달 수집', 'runLastMonth')
+    .addItem('특정 월 수집…', 'runSpecificMonth')
+    .addItem('특정 분기 수집…', 'runSpecificQuarter')
+    .addItem('과거 N개월 수집(백필)…', 'runBackfill')
+    .addItem('AI 요약 내보내기…', 'exportForAI')
     .addItem('회고 내보내기…', 'exportRetro')
     .addSeparator()
     .addItem('캘린더 목록 갱신', 'refreshCalendarList')
@@ -454,8 +454,8 @@ function onOpen() {
     .addItem('대시보드 생성', 'createDashboard')
     .addItem('데이터 초기화…', 'resetData')
     .addSeparator()
-    .addItem('월간 자동 실행 켜기', 'installTrigger')
-    .addItem('월간 자동 실행 끄기', 'disableTrigger')
+    .addItem('매월 자동 수집 켜기', 'installTrigger')
+    .addItem('매월 자동 수집 끄기', 'disableTrigger')
     .addToUi();
 }
 
@@ -470,7 +470,7 @@ function runLastMonth() {
 function runSpecificMonth() {
   runWithAlert_(function () {
     var ui = SpreadsheetApp.getUi();
-    var res = ui.prompt('특정 연-월 생성', '생성할 연-월 (예: 2026-07)', ui.ButtonSet.OK_CANCEL);
+    var res = ui.prompt('특정 월 수집', '수집할 연-월 (예: 2026-07)', ui.ButtonSet.OK_CANCEL);
     if (res.getSelectedButton() !== ui.Button.OK) return;
     var ym = res.getResponseText().trim();
     if (!parseYm(ym)) { ui.alert('형식 오류입니다. 예: 2026-07'); return; }
@@ -482,7 +482,7 @@ function runSpecificMonth() {
 function runSpecificQuarter() {
   runWithAlert_(function () {
     var ui = SpreadsheetApp.getUi();
-    var res = ui.prompt('특정 분기 생성', '생성할 분기 (예: 2026-Q3)', ui.ButtonSet.OK_CANCEL);
+    var res = ui.prompt('특정 분기 수집', '수집할 분기 (예: 2026-Q3)', ui.ButtonSet.OK_CANCEL);
     if (res.getSelectedButton() !== ui.Button.OK) return;
     var pq = parseYq(res.getResponseText());
     if (!pq) { ui.alert('형식 오류입니다. 예: 2026-Q3'); return; }
@@ -495,7 +495,7 @@ function runSpecificQuarter() {
 function runBackfill() {
   runWithAlert_(function () {
     var ui = SpreadsheetApp.getUi();
-    var res = ui.prompt('백필', '지난달부터 거슬러 올라갈 개월 수 (1~36)', ui.ButtonSet.OK_CANCEL);
+    var res = ui.prompt('과거 N개월 수집(백필)', '지난달부터 거슬러 올라갈 개월 수 (1~36)', ui.ButtonSet.OK_CANCEL);
     if (res.getSelectedButton() !== ui.Button.OK) return;
     var n = parseInt(res.getResponseText().trim(), 10);
     if (!(n >= 1 && n <= 36)) { ui.alert('1~36 사이 숫자를 입력하세요.'); return; }
@@ -598,7 +598,7 @@ function resetData() {
   var cfg = ss.getSheetByName(SHEET_CONFIG);
   if (cfg) cfg.getRange(1, 5, 8, 2).clearContent(); // 실행 로그(E1:F4) + 수집 현황(E6:F8)
   writeCoverage_();
-  ui.alert('초기화 완료. 백필 또는 지난달 생성으로 다시 수집할 수 있습니다.');
+  ui.alert('초기화 완료. 백필 또는 지난달 수집으로 다시 수집할 수 있습니다.');
 }
 
 /**
@@ -656,7 +656,7 @@ function createDashboard() {
 function installTrigger() {
   removeTrigger();
   ScriptApp.newTrigger('monthlyTrigger').timeBased().onMonthDay(1).atHour(4).create();
-  SpreadsheetApp.getUi().alert('매월 1일 04~05시(Asia/Seoul)에 전월분이 자동 생성됩니다.');
+  SpreadsheetApp.getUi().alert('매월 1일 04~05시(Asia/Seoul)에 전월분이 자동 수집됩니다.');
 }
 
 function removeTrigger() {
@@ -667,7 +667,7 @@ function removeTrigger() {
 
 function disableTrigger() {
   removeTrigger();
-  SpreadsheetApp.getUi().alert('월간 자동 실행이 해제되었습니다.');
+  SpreadsheetApp.getUi().alert('매월 자동 수집이 해제되었습니다.');
 }
 
 /** 시간 기반 트리거 진입점. UI 사용 불가 컨텍스트이므로 오류는 설정 탭 로그에 남긴다. */
