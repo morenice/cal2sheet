@@ -159,3 +159,8 @@ test('aggregateRows: 카테고리 집계 포함 (카테고리 없으면 미분�
     ['2026-07', '취미', 2, 3],
   ]);
 });
+
+test('buildExportText: 프리앰블 교체 가능 (회고 등)', () => {
+  const text = lib.buildExportText('2026-07', [], [], [], [], '회고 초안을 작성해줘.');
+  assert.ok(text.startsWith('회고 초안을 작성해줘.'));
+});
