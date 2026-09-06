@@ -632,24 +632,32 @@ function createDashboard() {
     sh.getRange('AY2').setFormula(
       '=ARRAYFORMULA(IF(AW2:AW="",,SUMIF(\'카테고리 집계\'!A:A&\'카테고리 집계\'!B:B, AW2:AW&"미분류", \'카테고리 집계\'!D:D)))');
     SpreadsheetApp.flush();
+    // setNumHeaders(1): 첫 행을 헤더로 — 없으면 헤더가 데이터로 그려지고 범례에 카테고리 이름이 사라진다
     sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
-      .addRange(sh.getRange('AA1:AS400'))
+      .addRange(sh.getRange('AA1:AS400')).setNumHeaders(1)
       .setOption('isStacked', true)
       .setOption('useFirstColumnAsDomain', true)
       .setOption('title', '월별 카테고리 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(2, 1, 0, 0).build());
-    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
-      .addRange(sh.getRange('AT1:AU30'))
-      .setOption('title', '카테고리별 누적 시간 (h)')
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
+      .addRange(sh.getRange('AA1:AS400')).setNumHeaders(1)
+      .setOption('isStacked', 'percent')
+      .setOption('useFirstColumnAsDomain', true)
+      .setOption('title', '월별 카테고리 비중 (%)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(20, 1, 0, 0).build());
-    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
-      .addRange(sh.getRange('AW1:AY400'))
-      .setOption('title', '월별 총 시간 vs 미분류 시간 (h)')
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
+      .addRange(sh.getRange('AT1:AU30')).setNumHeaders(1)
+      .setOption('title', '카테고리별 누적 시간 (h)')
       .setOption('width', 640).setOption('height', 340)
       .setPosition(38, 1, 0, 0).build());
-    ui.alert('대시보드 탭이 생성되었습니다. 이후 수집될 때마다 차트가 자동 갱신됩니다.');
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.LINE)
+      .addRange(sh.getRange('AW1:AY400')).setNumHeaders(1)
+      .setOption('title', '월별 총 시간 vs 미분류 시간 (h)')
+      .setOption('width', 640).setOption('height', 340)
+      .setPosition(56, 1, 0, 0).build());
+    ui.alert('대시보드 탭이 생성되었습니다 (차트 4종). 이후 수집될 때마다 자동 갱신됩니다.');
   });
 }
 
