@@ -174,10 +174,10 @@ function aggregateRows(rows) {
   };
 }
 
-/** 지정 기간의 집계·상세 행을 AI에게 붙여넣기 좋은 텍스트로 조립한다. preamble 생략 시 요약 지시문. */
-function buildExportText(label, categoryRows, monthlyRows, weeklyRows, detailRows, preamble) {
+/** 지정 기간의 집계·상세 행을 AI에게 붙여넣기 좋은 텍스트로 조립한다. */
+function buildExportText(label, categoryRows, monthlyRows, weeklyRows, detailRows) {
   var lines = [];
-  lines.push(preamble || ('아래는 내 ' + label + ' 캘린더 기록이다. 주요 활동과 시간 배분, 특징을 요약해줘.'));
+  lines.push('아래는 내 ' + label + ' 캘린더 기록이다. 주요 활동과 시간 배분, 특징을 요약해줘.');
   lines.push('');
   lines.push('## 카테고리 집계 (건수/시간)');
   lines.push('연-월 | 카테고리 | 건수 | 시간(h)');
@@ -568,7 +568,6 @@ function onOpen() {
     .addItem('특정 분기 수집…', 'runSpecificQuarter')
     .addItem('과거 N개월 수집(백필)…', 'runBackfill')
     .addItem('AI 요약 내보내기…', 'exportForAI')
-    .addItem('회고 내보내기…', 'exportRetro')
     .addItem('회고 탭 만들기…', 'createRetroSheet')
     .addSeparator()
     .addItem('캘린더 목록 갱신', 'refreshCalendarList')
@@ -639,25 +638,11 @@ function readDataRows_(sh) {
   return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
 }
 
+/** 기간 입력 → 집계·상세 읽기 → AI에 붙여넣을 텍스트를 복사용 다이얼로그로 표시한다. */
 function exportForAI() {
-  exportPeriod_('AI 요약용 내보내기', function (label) {
-    return '아래는 내 ' + label + ' 캘린더 기록이다. 주요 활동과 시간 배분, 특징을 요약해줘.';
-  });
-}
-
-function exportRetro() {
-  exportPeriod_('회고 내보내기', function (label) {
-    return '아래는 내 ' + label + ' 캘린더 기록이다. ✍️ 주요 이벤트 / 👍 좋았던 점 / 😫 아쉬운 점 ' +
-      '형식으로 회고 초안을 작성해줘. 주요 이벤트는 [중요] 표시와 소요 시간이 큰 이벤트를 우선하고, ' +
-      '좋았던 점/아쉬운 점은 시간 배분(카테고리 비중)을 근거로 추정하되 단정하지 말 것.';
-  });
-}
-
-/** 기간 입력 → 집계·상세 읽기 → 프리앰블 포함 텍스트를 복사용 다이얼로그로 표시하는 공용 흐름. */
-function exportPeriod_(dialogTitle, preambleFn) {
   runWithAlert_(function () {
     var ui = SpreadsheetApp.getUi();
-    var res = ui.prompt(dialogTitle, '기간 (예: 2026-07 또는 2026-Q3)', ui.ButtonSet.OK_CANCEL);
+    var res = ui.prompt('AI 요약용 내보내기', '기간 (예: 2026-07 또는 2026-Q3)', ui.ButtonSet.OK_CANCEL);
     if (res.getSelectedButton() !== ui.Button.OK) return;
     var period = parsePeriod_(res.getResponseText());
     if (!period) {
@@ -676,13 +661,13 @@ function exportPeriod_(dialogTitle, preambleFn) {
     var categories = readDataRows_(ss.getSheetByName(SHEET_CATEGORY)).filter(inMonths);
     var year = parseYm(months[0]).y;
     var detail = readDataRows_(ss.getSheetByName(detailSheetName_(year))).filter(inMonths);
-    var text = buildExportText(label, categories, monthly, weekly, detail, preambleFn(label));
+    var text = buildExportText(label, categories, monthly, weekly, detail);
     var html = HtmlService.createHtmlOutput(
       '<textarea readonly onclick="this.select()" style="width:100%;height:340px;white-space:pre;font-family:monospace;font-size:12px;">' +
       escapeHtml_(text) +
       '</textarea><p style="font-family:sans-serif;font-size:12px;color:#555;">클릭하면 전체 선택됩니다. ⌘C로 복사해 AI에게 붙여넣으세요.</p>'
     ).setWidth(680).setHeight(430);
-    ui.showModalDialog(html, label + ' — ' + dialogTitle);
+    ui.showModalDialog(html, label + ' — AI 요약용 내보내기');
   });
 }
 

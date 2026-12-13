@@ -160,11 +160,6 @@ test('aggregateRows: 카테고리 집계 포함 (카테고리 없으면 미분�
   ]);
 });
 
-test('buildExportText: 프리앰블 교체 가능 (회고 등)', () => {
-  const text = lib.buildExportText('2026-07', [], [], [], [], '회고 초안을 작성해줘.');
-  assert.ok(text.startsWith('회고 초안을 작성해줘.'));
-});
-
 test('detailSheetName_/isDetailSheetName_: 연도별 이벤트 탭 이름 규칙', () => {
   assert.equal(lib.detailSheetName_(2026), '2026년 이벤트');
   assert.equal(lib.isDetailSheetName_('2026년 이벤트'), true);
