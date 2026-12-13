@@ -12,6 +12,7 @@ var SHEET_CATEGORY = '카테고리 집계';
 var SHEET_RULES = '분류 규칙';
 var SHEET_DASH = '대시보드';
 var SHEET_CONFIG = '설정';
+var SHEET_RETRO = '회고';
 var TZ = 'Asia/Seoul';
 
 // 설정 탭 기본 카테고리 드롭다운 후보 (자유 입력도 허용 — 규칙/설정 탭에 쓰는 문자열이 곧 카테고리)
@@ -198,6 +199,109 @@ function buildExportText(label, categoryRows, monthlyRows, weeklyRows, detailRow
   return lines.join('\n');
 }
 
+/** 기간 입력(YYYY-MM 또는 YYYY-Qn)을 연-월 목록과 표시 라벨로 바꾼다. 형식 오류면 null. */
+function parsePeriod_(input) {
+  var s = String(input).trim();
+  var pq = parseYq(s);
+  if (pq) return { months: quarterYms(pq.y, pq.q), label: pq.y + '-Q' + pq.q };
+  if (parseYm(s)) return { months: [s], label: s };
+  return null;
+}
+
+function shiftYm(ym, delta) {
+  var p = parseYm(ym);
+  var idx = p.y * 12 + (p.m - 1) + delta;
+  return ymString(Math.floor(idx / 12), (idx % 12) + 1);
+}
+
+/**
+ * 회고 탭에 쓸 섹션 블록을 만든다. 쓰기(서식·배치)는 createRetroSheet 담당.
+ * o: { label, prevLabel, months, curCats, prevCats, detail, goals }
+ *   curCats/prevCats — 카테고리 집계 행 [연-월, 카테고리, 건수, 시간]. prevCats가 비면 직전 기간 미수집으로 본다.
+ *   detail — 상세 탭 행(11열). goals — { 카테고리: 월 목표 시간 }, 기간 목표는 월 목표 × 개월 수.
+ */
+function buildRetroBlocks(o) {
+  var round1 = function (x) { return Math.round(x * 10) / 10; };
+  var pct = function (x) { return Math.round(x * 100) + '%'; };
+  var byDateTime = function (a, b) {
+    var ka = String(a[2]) + String(a[6]), kb = String(b[2]) + String(b[6]);
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  };
+  var eventRow = function (r) {
+    return [r[2], r[3], r[9], r[5], r[8] === 'Y' ? '종일' : Number(r[7])];
+  };
+
+  var sumCats = function (rows) {
+    var m = {};
+    rows.forEach(function (r) {
+      var c = String(r[1]);
+      if (!m[c]) m[c] = { count: 0, hours: 0 };
+      m[c].count += Number(r[2]) || 0;
+      m[c].hours += Number(r[3]) || 0;
+    });
+    return m;
+  };
+  var cur = sumCats(o.curCats);
+  var prev = sumCats(o.prevCats);
+  var hasPrev = o.prevCats.length > 0;
+  var total = 0;
+  Object.keys(cur).forEach(function (c) { total += cur[c].hours; });
+  var catNames = Object.keys(cur);
+  Object.keys(prev).forEach(function (c) { if (!cur[c]) catNames.push(c); });
+  var catRows = catNames.map(function (c) {
+    var h = cur[c] ? cur[c].hours : 0;
+    var n = cur[c] ? cur[c].count : 0;
+    var goal = (Number(o.goals[c]) || 0) * o.months.length;
+    return [
+      c, round1(h), total > 0 ? pct(h / total) : '', n,
+      hasPrev ? round1(h - (prev[c] ? prev[c].hours : 0)) : '—',
+      goal > 0 ? pct(h / goal) : '',
+    ];
+  }).sort(function (a, b) { return b[1] - a[1] || b[3] - a[3]; });
+
+  var detail = o.detail.filter(function (r) { return o.months.indexOf(String(r[0])) !== -1; });
+  var timed = detail.filter(function (r) { return r[8] !== 'Y'; });
+
+  var important = detail.filter(function (r) { return r[10] === 'Y'; }).sort(byDateTime).map(eventRow);
+
+  var top = timed.slice().sort(function (a, b) {
+    return Number(b[7]) - Number(a[7]) || byDateTime(a, b);
+  }).slice(0, 10).map(eventRow);
+
+  var weekCat = {}, catTotal = {};
+  timed.forEach(function (r) {
+    var w = String(r[1]), c = String(r[9]), h = Number(r[7]) || 0;
+    if (!weekCat[w]) weekCat[w] = {};
+    weekCat[w][c] = (weekCat[w][c] || 0) + h;
+    catTotal[c] = (catTotal[c] || 0) + h;
+  });
+  var weekCats = Object.keys(catTotal).sort(function (a, b) { return catTotal[b] - catTotal[a]; });
+  var weekRows = Object.keys(weekCat).sort().map(function (w) {
+    var sum = 0;
+    var cells = weekCats.map(function (c) {
+      var h = weekCat[w][c] || 0;
+      sum += h;
+      return h ? round1(h) : '';
+    });
+    return [w].concat(cells, [round1(sum)]);
+  });
+
+  var unclassified = detail.filter(function (r) { return r[9] === '미분류'; }).sort(byDateTime)
+    .map(function (r) { return [r[2], r[5]]; });
+
+  var eventHeader = ['날짜', '요일', '카테고리', '제목', '시간(h)'];
+  return {
+    title: o.label + ' 회고 재료 (비교: ' + o.prevLabel + ')',
+    blocks: [
+      { title: '카테고리별', header: ['카테고리', '시간(h)', '비중', '건수', '직전 대비(h)', '목표 대비'], rows: catRows },
+      { title: '[중요] 이벤트', header: eventHeader, rows: important },
+      { title: '시간 큰 이벤트 Top 10', header: eventHeader, rows: top },
+      { title: '주차별 흐름', header: ['주차'].concat(weekCats, ['합계']), rows: weekRows },
+      { title: '미분류', header: ['날짜', '제목'], rows: unclassified },
+    ],
+  };
+}
+
 function escapeHtml_(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -215,24 +319,23 @@ HEADERS[SHEET_CONFIG] = ['캘린더 ID', '캘린더 이름', '포함', '기본 �
 
 // 분류 규칙 탭 최초 생성 시 시드 (일반 키워드만 — 이름 등 개인 키워드는 시트에서 직접 추가)
 var RULE_SEEDS = [
-  ['운동회|소아과|유치원|학부모|방학|개학|등교|키즈카페', '육아', '운동회는 건강(운동)보다 위'],
-  ['연말정산', '일', '회사 요청 대응 — 세금보다 위'],
+  ['운동회|소아과|유치원|학부모|방학|개학|등교|키즈카페|과학교실|발레|드로잉', '육아', '운동회는 건강(운동)보다 위'],
+  ['연말정산', '금융', "개인 캘린더의 환급 일정 — 회사 캘린더는 기본 카테고리 '일'이 먼저 적용"],
   ['멤버스|멤버십|구독|무료 체험', '생활', "'무료 체험'이 여행(체험)에 오탐되는 것 방지"],
-  ['여행|축제|체험|나들이|호텔|리조트|공항|해수욕장|휴양림|수영장|박물관|캠프', '여행', '가족보다 위: 가족여행은 여행'],
-  ['제사|생신|칠순|어버이날|가족', '가족', ''],
+  ['여행|축제|체험|나들이|호텔|리조트|공항|항공|페리|KTX|체크인|해수욕장|휴양림|수영장|비치|박물관|생태원|케이블카|캠프', '여행', '가족보다 위: 가족여행은 여행'],
+  ['장모님|제사|생신|칠순|어버이날|가족', '가족', ''],
+  ['소득세|재산세|주민세|자동차세|양도소득세|세금', '세금', '투자보다 위: 해외주식 양도소득세는 세금'],
   ['퇴직연금|주식|부동산|청약', '투자', ''],
-  ['소득세|재산세|주민세|자동차세|양도소득세|세금', '세금', ''],
-  ['이체|납부|결제|정산|월급|예금|대출|보험|관리비|전기세|수도|가스비|은행', '금융', ''],
-  ['영화|공연|게임|전시|콘서트|만화', '취미', ''],
-  ['스터디|강의|세미나|독서|책방|도서관', '학습', "'책' 단독 금지 — 산책·책장 오탐"],
+  ['이체|납부|결제|정산|월급|상여|예금|적금|대출|보험|관리비|전기세|수도|가스비|하이패스|은행|실비', '금융', ''],
+  ['영화|공연|게임|전시|오페라|콘서트|만화|웹툰|레고|방탈출|취미|음악', '취미', ''],
+  ['스터디|강의|세미나|독서|책방|도서관|수업', '학습', "'책' 단독 금지 — 산책·책장 오탐"],
   ['결혼식|장례|돌잔치|부고|조문', '경조사', ''],
-  ['러닝|조깅|마라톤|헬스|운동|병원|검진|접종', '건강', ''],
+  ['러닝|조깅|마라톤|헬스|운동|병원|검진|피부과|탈모|접종|수액', '건강', '아이 진료는 위 육아 규칙이 먼저 잡음'],
   ['목욕탕|찜질방|휴식|산책|낮잠', '휴식', ''],
-  ['블로그|멘토링', '사이드프로젝트', ''],
-  ['외식|모임|약속|회식', '관계', "단독 '점심/저녁' 금지 — 오탐"],
-  ['/w ', '관계', '동행 표기 폴백'],
-  ['월세|전입신고|계약|이사|구매|수리|배송|등록', '생활', ''],
-  ['주유|세차|자동차검사|배터리', '생활', '차량 관리'],
+  ['블로그|멘토링|링크드인|사이드프로젝트', '사이드프로젝트', ''],
+  ['점심약속|저녁약속|외식|모임|약속|회식', '관계', "단독 '점심/저녁' 금지 — 오탐"],
+  ['월세|전입신고|계약|명의|장판|이사|구매|수리|배송|등록|이마트|트레이더스|다이소|미용실|쿠팡|옥션', '생활', ''],
+  ['배터리|요소수|주유|오토큐|외형복원|차량수리|세차|자동차검사|차량검사', '생활', '차량 관리'],
 ];
 
 // setValues로 쓰는 문자열("2026-05", "09:30", 제목 등)을 시트가 날짜/시각으로 자동 변환하면
@@ -466,6 +569,7 @@ function onOpen() {
     .addItem('과거 N개월 수집(백필)…', 'runBackfill')
     .addItem('AI 요약 내보내기…', 'exportForAI')
     .addItem('회고 내보내기…', 'exportRetro')
+    .addItem('회고 탭 만들기…', 'createRetroSheet')
     .addSeparator()
     .addItem('캘린더 목록 갱신', 'refreshCalendarList')
     .addItem('수집 현황 갱신', 'refreshCoverage')
@@ -555,19 +659,12 @@ function exportPeriod_(dialogTitle, preambleFn) {
     var ui = SpreadsheetApp.getUi();
     var res = ui.prompt(dialogTitle, '기간 (예: 2026-07 또는 2026-Q3)', ui.ButtonSet.OK_CANCEL);
     if (res.getSelectedButton() !== ui.Button.OK) return;
-    var input = res.getResponseText().trim();
-    var months, label;
-    var pq = parseYq(input);
-    if (pq) {
-      months = quarterYms(pq.y, pq.q);
-      label = pq.y + '-Q' + pq.q;
-    } else if (parseYm(input)) {
-      months = [input];
-      label = input;
-    } else {
+    var period = parsePeriod_(res.getResponseText());
+    if (!period) {
       ui.alert('형식 오류입니다. 예: 2026-07 또는 2026-Q3');
       return;
     }
+    var months = period.months, label = period.label;
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var inMonths = function (r) { return months.indexOf(String(r[0])) !== -1; };
     var monthly = readDataRows_(ss.getSheetByName(SHEET_MONTHLY)).filter(inMonths);
@@ -589,6 +686,77 @@ function exportPeriod_(dialogTitle, preambleFn) {
   });
 }
 
+/**
+ * 기간을 받아 회고 탭을 통째로 다시 쓴다 (읽기 전용 재료 — 사용자 입력은 보존되지 않음).
+ * 문자열이 섞인 열은 '@' 서식을 먼저 지정해 날짜·제목 자동 변환을 막는다 (숫자만 있는 열은 자동 서식 유지).
+ */
+function createRetroSheet() {
+  runWithAlert_(function () {
+    var ui = SpreadsheetApp.getUi();
+    var res = ui.prompt('회고 탭 만들기', '기간 (예: 2026-11 또는 2026-Q4)', ui.ButtonSet.OK_CANCEL);
+    if (res.getSelectedButton() !== ui.Button.OK) return;
+    var period = parsePeriod_(res.getResponseText());
+    if (!period) {
+      ui.alert('형식 오류입니다. 예: 2026-11 또는 2026-Q4');
+      return;
+    }
+    var months = period.months;
+    var prevMonths = months.map(function (ym) { return shiftYm(ym, -months.length); });
+    var p0 = parseYm(prevMonths[0]);
+    var prevLabel = months.length === 3 ? p0.y + '-Q' + ((p0.m - 1) / 3 + 1) : prevMonths[0];
+
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var cats = readDataRows_(ss.getSheetByName(SHEET_CATEGORY));
+    var inList = function (list) { return function (r) { return list.indexOf(String(r[0])) !== -1; }; };
+    var curCats = cats.filter(inList(months));
+    if (curCats.length === 0) {
+      ui.alert(period.label + ' 데이터가 없습니다. 먼저 해당 기간을 수집하세요.');
+      return;
+    }
+    var goals = {};
+    var dash = ss.getSheetByName(SHEET_DASH);
+    if (dash) {
+      dash.getRange('N2:O31').getValues().forEach(function (r) {
+        if (r[0] !== '' && typeof r[1] === 'number' && r[1] > 0) goals[String(r[0])] = r[1];
+      });
+    }
+    var out = buildRetroBlocks({
+      label: period.label, prevLabel: prevLabel, months: months,
+      curCats: curCats, prevCats: cats.filter(inList(prevMonths)),
+      detail: readDataRows_(ss.getSheetByName(detailSheetName_(parseYm(months[0]).y))),
+      goals: goals,
+    });
+
+    var sh = ss.getSheetByName(SHEET_RETRO);
+    if (sh) sh.clear();
+    else sh = ss.insertSheet(SHEET_RETRO, ss.getNumSheets());
+    sh.getRange('A1').setValue(out.title).setFontWeight('bold').setFontSize(14);
+    sh.getRange('A2').setNumberFormat('@')
+      .setValue('생성 ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') + ' · 실행할 때마다 새로 덮어씀')
+      .setFontColor('#888888');
+    var row = 4;
+    out.blocks.forEach(function (b) {
+      var width = b.header.length;
+      sh.getRange(row, 1).setValue(b.title).setFontWeight('bold').setFontSize(11);
+      sh.getRange(row + 1, 1, 1, width).setNumberFormat('@').setValues([b.header])
+        .setFontWeight('bold').setBackground('#f3f3f3');
+      if (b.rows.length === 0) {
+        sh.getRange(row + 2, 1).setValue('(없음)').setFontColor('#888888');
+        row += 4;
+        return;
+      }
+      for (var c = 0; c < width; c++) {
+        var allNumbers = b.rows.every(function (r) { return r[c] === '' || typeof r[c] === 'number'; });
+        if (!allNumbers) sh.getRange(row + 2, c + 1, b.rows.length, 1).setNumberFormat('@');
+      }
+      sh.getRange(row + 2, 1, b.rows.length, width).setValues(b.rows);
+      row += b.rows.length + 3;
+    });
+    [110, 70, 80, 320, 90, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+    ss.setActiveSheet(sh);
+  });
+}
+
 function refreshCoverage() {
   setupSheets_();
   writeCoverage_();
@@ -599,14 +767,15 @@ function refreshCoverage() {
 function resetData() {
   var ui = SpreadsheetApp.getUi();
   var res = ui.alert('데이터 초기화',
-    '수집된 데이터를 모두 삭제합니다.\n- 연도별 이벤트 탭(YYYY년 이벤트) 삭제\n- 주별/월별/카테고리 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택·기본 카테고리, 분류 규칙은 유지\n\n계속할까요?',
+    '수집된 데이터를 모두 삭제합니다.\n- 연도별 이벤트 탭(YYYY년 이벤트)·회고 탭 삭제\n- 주별/월별/카테고리 집계 데이터 행 삭제 (분기 요약은 수식이라 자동 반영)\n- 설정 탭의 캘린더 선택·기본 카테고리, 분류 규칙은 유지\n\n계속할까요?',
     ui.ButtonSet.YES_NO);
   if (res !== ui.Button.YES) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ss.getSheets().forEach(function (sh) {
     var name = sh.getName();
     // 현행(YYYY년 이벤트) + 레거시(월별 상세*) 탭 모두 정리
-    if (isDetailSheetName_(name) || name === SHEET_DETAIL || name.indexOf(SHEET_DETAIL + ' ') === 0) ss.deleteSheet(sh);
+    if (isDetailSheetName_(name) || name === SHEET_DETAIL || name.indexOf(SHEET_DETAIL + ' ') === 0 ||
+      name === SHEET_RETRO) ss.deleteSheet(sh);
   });
   [SHEET_WEEKLY, SHEET_MONTHLY, SHEET_CATEGORY].forEach(function (name) {
     var sh = ss.getSheetByName(name);
